@@ -8,10 +8,13 @@ import json
 import time
 from typing import Any
 
+from ai_agent.runtime import AINegotiationRuntime
+from ai_agent.models import NegotiationContext
 from agent.node import ArenaNode, NEGOTIATION_PROTOCOL_ID
 from metrics.collector import MetricsCollector
 from protocol.codes import (
     CODE_INVALID_PHASE,
+    CODE_POLICY_DENIED,
     CODE_INVALID_SIG,
     CODE_REPLAY_DETECTED,
     CODE_TIMEOUT,
@@ -165,6 +168,18 @@ def _build_parser() -> argparse.ArgumentParser:
         default="demo-shared-secret",
         help="Shared secret for HMAC signature in demo",
     )
+    parser.add_argument(
+        "--intent",
+        type=str,
+        default="Need private low-latency exchange under 500ms with 95% reliability",
+        help="Natural-language intent used by AI agent runtime to derive terms",
+    )
+    parser.add_argument(
+        "--server-intent",
+        type=str,
+        default="Need private low-latency exchange under 450ms with 97% reliability",
+        help="Natural-language server-side intent for AI response policy",
+    )
     return parser
 
 
@@ -221,6 +236,7 @@ async def run_server(
     secret: str,
     output_trace: str | None,
     write_addr: str | None,
+    intent: str = "Need private low-latency exchange under 450ms with 97% reliability",
 ) -> None:
     if not PY_LIBP2P_AVAILABLE:
         raise RuntimeError("py-libp2p is required for live server mode.")
@@ -230,6 +246,8 @@ async def run_server(
     metrics = MetricsCollector()
     fsm = NegotiationFSM(timeout_ms=15_000)
     replay = ReplayGuard()
+    ai_runtime = AINegotiationRuntime()
+    server_policy = ai_runtime.build_policy(intent)
 
     async def handler(stream: Any) -> None:
         trace_id = ""
@@ -264,12 +282,30 @@ async def run_server(
                 sent_terminal_message = True
                 return
 
-            if include_counter:
+            incoming_terms = dict(propose.payload.get("terms", {}))
+            decision = ai_runtime.decide_response(
+                context=NegotiationContext(
+                    trace_id=trace_id,
+                    local_agent_id=node.peer_id(),
+                    remote_agent_id=propose.sender_peer_id,
+                    round_index=0,
+                ),
+                local_policy=server_policy,
+                incoming_terms=incoming_terms,
+            )
+            if decision.phase == NegotiationPhase.ABORT.value:
+                reason = str(decision.payload.get("reason_code", CODE_POLICY_DENIED))
+                metrics.record_abort(trace_id, _now_ms(), reason)
+                await _send_abort(stream, trace_id, node.peer_id(), secret, reason)
+                sent_terminal_message = True
+                return
+
+            if decision.phase == NegotiationPhase.COUNTER.value and include_counter:
                 counter = NegotiationEnvelope(
                     protocol_id=NEGOTIATION_PROTOCOL_ID,
                     phase=NegotiationPhase.COUNTER.value,
                     sender_peer_id=node.peer_id(),
-                    payload={"counter": "tighten constraints"},
+                    payload=decision.payload,
                     trace_id=trace_id,
                     timestamp_ms=_now_ms(),
                 )
@@ -285,6 +321,29 @@ async def run_server(
                     await _send_abort(stream, trace_id, node.peer_id(), secret, error)
                     sent_terminal_message = True
                     return
+
+                second_decision = ai_runtime.decide_response(
+                    context=NegotiationContext(
+                        trace_id=trace_id,
+                        local_agent_id=node.peer_id(),
+                        remote_agent_id=second_propose.sender_peer_id,
+                        round_index=1,
+                    ),
+                    local_policy=server_policy,
+                    incoming_terms=dict(second_propose.payload.get("terms", {})),
+                )
+                if second_decision.phase != NegotiationPhase.COMMIT.value:
+                    metrics.record_abort(trace_id, _now_ms(), CODE_POLICY_DENIED)
+                    await _send_abort(
+                        stream, trace_id, node.peer_id(), secret, CODE_POLICY_DENIED
+                    )
+                    sent_terminal_message = True
+                    return
+            elif decision.phase == NegotiationPhase.COUNTER.value and not include_counter:
+                metrics.record_abort(trace_id, _now_ms(), CODE_POLICY_DENIED)
+                await _send_abort(stream, trace_id, node.peer_id(), secret, CODE_POLICY_DENIED)
+                sent_terminal_message = True
+                return
 
             commit = await _read_envelope(stream)
             error = _validate_incoming(commit, secret, replay, fsm, metrics)
@@ -339,6 +398,7 @@ async def run_client(
     include_counter: bool,
     secret: str,
     output_trace: str | None,
+    intent: str = "Need private low-latency exchange under 500ms with 95% reliability",
 ) -> None:
     if not PY_LIBP2P_AVAILABLE or multiaddr is None or info_from_p2p_addr is None:
         raise RuntimeError("py-libp2p is required for live client mode.")
@@ -348,7 +408,9 @@ async def run_client(
     node = ArenaNode()
     metrics = MetricsCollector()
     fsm = NegotiationFSM(timeout_ms=15_000)
-    replay = ReplayGuard()
+    ai_runtime = AINegotiationRuntime()
+    local_policy = ai_runtime.build_policy(intent)
+    initial_terms = ai_runtime.build_initial_proposal(local_policy)
 
     await node.start([])
     try:
@@ -379,7 +441,7 @@ async def run_client(
             protocol_id=NEGOTIATION_PROTOCOL_ID,
             phase=NegotiationPhase.PROPOSE.value,
             sender_peer_id=node.peer_id(),
-            payload={"terms": {"latency_ms_max": 500}},
+            payload={"terms": initial_terms, "intent": intent},
             trace_id=trace_id,
             timestamp_ms=_now_ms(),
         )
@@ -401,7 +463,7 @@ async def run_client(
                 protocol_id=NEGOTIATION_PROTOCOL_ID,
                 phase=NegotiationPhase.PROPOSE.value,
                 sender_peer_id=node.peer_id(),
-                payload={"terms": {"latency_ms_max": 450}},
+                payload={"terms": counter.payload.get("counter_terms", initial_terms)},
                 trace_id=trace_id,
                 timestamp_ms=_now_ms(),
             )
@@ -456,9 +518,17 @@ def main() -> None:
             args.secret,
             args.output_trace,
             args.write_addr,
+            args.server_intent,
         )
         return
-    trio.run(run_client, args.destination, args.counter, args.secret, args.output_trace)
+    trio.run(
+        run_client,
+        args.destination,
+        args.counter,
+        args.secret,
+        args.output_trace,
+        args.intent,
+    )
 
 
 if __name__ == "__main__":
