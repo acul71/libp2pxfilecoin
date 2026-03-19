@@ -2,6 +2,9 @@
 .pytest_cache/
 __pycache__/
 *.pyc
+*.egg-info/
+build/
+dist/
 
 # Local demo/runtime artifacts
 *_trace.json
