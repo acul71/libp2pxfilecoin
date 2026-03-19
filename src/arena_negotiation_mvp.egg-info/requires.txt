@@ -1,0 +1,5 @@
+libp2p @ git+https://github.com/libp2p/py-libp2p.git@74a61c2167eacc0cbfdaed2ecc398c88afb7d33c
+trio>=0.25.0
+
+[dev]
+pytest>=8.0.0

@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=70", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "arena-negotiation-mvp"
+version = "0.1.0"
+description = "Negotiation MVP built on py-libp2p primitives."
+requires-python = ">=3.13"
+dependencies = [
+  "libp2p @ git+https://github.com/libp2p/py-libp2p.git@74a61c2167eacc0cbfdaed2ecc398c88afb7d33c",
+  "trio>=0.25.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0.0"]
+
+[project.scripts]
+arena-negotiation = "cli.run_agent:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

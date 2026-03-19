@@ -1,0 +1,18 @@
+"""Protocol result and error codes for negotiation wire actions."""
+
+from __future__ import annotations
+
+CODE_OK = "OK"
+CODE_INVALID_SIG = "INVALID_SIG"
+CODE_REPLAY_DETECTED = "REPLAY_DETECTED"
+CODE_TIMEOUT = "TIMEOUT"
+CODE_POLICY_DENIED = "POLICY_DENIED"
+CODE_INVALID_PHASE = "INVALID_PHASE"
+
+ERROR_CODES = {
+    CODE_INVALID_SIG,
+    CODE_REPLAY_DETECTED,
+    CODE_TIMEOUT,
+    CODE_POLICY_DENIED,
+    CODE_INVALID_PHASE,
+}

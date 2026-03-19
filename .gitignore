@@ -1,0 +1,8 @@
+.venv/
+.pytest_cache/
+__pycache__/
+*.pyc
+
+# Local demo/runtime artifacts
+*_trace.json
+server_addr.txt
