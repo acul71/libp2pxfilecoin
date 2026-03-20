@@ -237,6 +237,8 @@ async def run_server(
     output_trace: str | None,
     write_addr: str | None,
     intent: str = "Need private low-latency exchange under 450ms with 97% reliability",
+    max_sessions: int = 1,
+    verbose: bool = True,
 ) -> None:
     if not PY_LIBP2P_AVAILABLE:
         raise RuntimeError("py-libp2p is required for live server mode.")
@@ -248,8 +250,10 @@ async def run_server(
     replay = ReplayGuard()
     ai_runtime = AINegotiationRuntime()
     server_policy = ai_runtime.build_policy(intent)
+    completed_sessions = 0
 
     async def handler(stream: Any) -> None:
+        nonlocal completed_sessions
         trace_id = ""
         sent_terminal_message = False
         try:
@@ -372,9 +376,17 @@ async def run_server(
                     await trio.sleep(0.05)
                 await stream.close()
             if trace_id and output_trace:
-                metrics.export_trace(trace_id, output_trace)
-            print(json.dumps(metrics.summary(), indent=2))
-            done.set()
+                if max_sessions <= 1:
+                    metrics.export_trace(trace_id, output_trace)
+                else:
+                    suffix = trace_id.replace("/", "_")
+                    output_path = f"{output_trace}.{suffix}.json"
+                    metrics.export_trace(trace_id, output_path)
+            if verbose:
+                print(json.dumps(metrics.summary(), indent=2))
+            completed_sessions += 1
+            if completed_sessions >= max_sessions:
+                done.set()
 
     node.register_negotiation_stream_handler(handler)
     listen = [f"/ip4/127.0.0.1/tcp/{port}"]
@@ -384,7 +396,8 @@ async def run_server(
         if not addrs:
             raise RuntimeError("No server addresses were exposed by host.")
         server_addr = addrs[0]
-        print(f"Server listening on: {server_addr}")
+        if verbose:
+            print(f"Server listening on: {server_addr}")
         if write_addr:
             with open(write_addr, "w", encoding="utf-8") as fp:
                 fp.write(server_addr)
@@ -399,6 +412,9 @@ async def run_client(
     secret: str,
     output_trace: str | None,
     intent: str = "Need private low-latency exchange under 500ms with 95% reliability",
+    trace_id: str | None = None,
+    verbose: bool = True,
+    phase_delay_s: float = 0.0,
 ) -> None:
     if not PY_LIBP2P_AVAILABLE or multiaddr is None or info_from_p2p_addr is None:
         raise RuntimeError("py-libp2p is required for live client mode.")
@@ -417,7 +433,8 @@ async def run_client(
         info = info_from_p2p_addr(multiaddr.Multiaddr(destination))
         await node.connect(destination)
         stream = await node.open_stream(info.peer_id, [NEGOTIATION_PROTOCOL_ID])
-        trace_id = "live-trace"
+        if trace_id is None:
+            trace_id = f"live-{_now_ms()}-{node.peer_id()[:8]}"
         metrics.record_start(trace_id, _now_ms())
 
         hello = NegotiationEnvelope(
@@ -436,6 +453,9 @@ async def run_client(
         _raise_if_abort(hello_ack)
         if not verify_envelope_signature(hello_ack, secret):
             raise RuntimeError("Server HELLO_ACK signature is invalid.")
+
+        if phase_delay_s > 0:
+            await trio.sleep(phase_delay_s)
 
         propose = NegotiationEnvelope(
             protocol_id=NEGOTIATION_PROTOCOL_ID,
@@ -459,6 +479,9 @@ async def run_client(
             fsm.apply(trace_id, NegotiationPhase.COUNTER, now_ms=counter.timestamp_ms)
             metrics.record_phase(trace_id, NegotiationPhase.COUNTER.value, counter.timestamp_ms)
 
+            if phase_delay_s > 0:
+                await trio.sleep(phase_delay_s)
+
             second_propose = NegotiationEnvelope(
                 protocol_id=NEGOTIATION_PROTOCOL_ID,
                 phase=NegotiationPhase.PROPOSE.value,
@@ -472,6 +495,9 @@ async def run_client(
             metrics.record_phase(
                 trace_id, NegotiationPhase.PROPOSE.value, second_propose.timestamp_ms
             )
+
+        if phase_delay_s > 0:
+            await trio.sleep(phase_delay_s)
 
         commit = NegotiationEnvelope(
             protocol_id=NEGOTIATION_PROTOCOL_ID,
@@ -495,7 +521,8 @@ async def run_client(
         metrics.record_commit(trace_id, _now_ms())
         if output_trace:
             metrics.export_trace(trace_id, output_trace)
-        print(json.dumps(metrics.summary(), indent=2))
+        if verbose:
+            print(json.dumps(metrics.summary(), indent=2))
 
         await stream.close()
     finally:
