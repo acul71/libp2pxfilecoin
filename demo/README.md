@@ -49,3 +49,29 @@ Timeout stress (forced inter-phase delays):
 ```bash
 PYTHONPATH=src .venv/bin/python demo/extreme_tests.py --mode timeout --pairs 8 --max-concurrency 8
 ```
+
+## Optional execution hook after COMMIT
+
+You can trigger execution after successful negotiation using CLI flags.
+
+Mock backend (safe local test):
+
+```bash
+PYTHONPATH=src .venv/bin/python -m cli.run_agent local --counter --execute-backend mock
+```
+
+FEVM (requires RPC URL, and suitable action params):
+
+```bash
+PYTHONPATH=src .venv/bin/python -m cli.run_agent client --destination "$DEST" \
+  --execute-backend fevm --execute-rpc-url "http://127.0.0.1:8545" \
+  --execute-action get_balance --execute-address "0xYourAddress"
+```
+
+Lotus:
+
+```bash
+PYTHONPATH=src .venv/bin/python -m cli.run_agent client --destination "$DEST" \
+  --execute-backend lotus --execute-rpc-url "http://127.0.0.1:1234/rpc/v0" \
+  --execute-token "$LOTUS_TOKEN"
+```

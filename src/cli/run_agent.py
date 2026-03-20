@@ -11,6 +11,12 @@ from typing import Any
 from ai_agent.runtime import AINegotiationRuntime
 from ai_agent.models import NegotiationContext
 from agent.node import ArenaNode, NEGOTIATION_PROTOCOL_ID
+from execution.filecoin_adapter import (
+    ExecutionRequest,
+    ExecutionResult,
+    FevmAdapter,
+    LotusRpcAdapter,
+)
 from metrics.collector import MetricsCollector
 from protocol.codes import (
     CODE_INVALID_PHASE,
@@ -39,6 +45,16 @@ except ImportError:
     PY_LIBP2P_AVAILABLE = False
     multiaddr = None
     info_from_p2p_addr = None
+
+
+class _MockExecutionAdapter:
+    def execute(self, request: ExecutionRequest) -> ExecutionResult:
+        return ExecutionResult(
+            ok=True,
+            backend="mock",
+            tx_id=f"mock-{request.action}",
+            data={"request": request.payload},
+        )
 
 
 def _now_ms() -> int:
@@ -180,7 +196,114 @@ def _build_parser() -> argparse.ArgumentParser:
         default="Need private low-latency exchange under 450ms with 97% reliability",
         help="Natural-language server-side intent for AI response policy",
     )
+    parser.add_argument(
+        "--execute-backend",
+        choices=["none", "mock", "fevm", "lotus"],
+        default="none",
+        help="Optional post-COMMIT execution backend.",
+    )
+    parser.add_argument(
+        "--execute-action",
+        type=str,
+        default="",
+        help="Execution action override (e.g. chain_head, get_balance, native_transfer).",
+    )
+    parser.add_argument(
+        "--execute-rpc-url",
+        type=str,
+        default="",
+        help="RPC URL for FEVM/Lotus backends.",
+    )
+    parser.add_argument(
+        "--execute-token",
+        type=str,
+        default="",
+        help="Lotus bearer token when using Lotus backend.",
+    )
+    parser.add_argument(
+        "--execute-private-key",
+        type=str,
+        default="",
+        help="Private key for FEVM signed transactions.",
+    )
+    parser.add_argument(
+        "--execute-chain-id",
+        type=int,
+        default=0,
+        help="Optional FEVM chain id.",
+    )
+    parser.add_argument(
+        "--execute-address",
+        type=str,
+        default="",
+        help="Address used by get_balance action.",
+    )
     return parser
+
+
+def _make_execution_adapter(
+    backend: str,
+    rpc_url: str = "",
+    token: str = "",
+    private_key: str = "",
+    chain_id: int = 0,
+) -> Any | None:
+    if backend == "none":
+        return None
+    if backend == "mock":
+        return _MockExecutionAdapter()
+    if backend == "fevm":
+        if not rpc_url:
+            raise ValueError("--execute-rpc-url is required for fevm backend")
+        return FevmAdapter(
+            rpc_url=rpc_url,
+            chain_id=chain_id if chain_id > 0 else None,
+            private_key=private_key or None,
+        )
+    if backend == "lotus":
+        if not rpc_url:
+            raise ValueError("--execute-rpc-url is required for lotus backend")
+        return LotusRpcAdapter(rpc_url=rpc_url, token=token or None)
+    raise ValueError(f"Unknown execute backend: {backend}")
+
+
+def _make_execution_request(
+    backend: str,
+    action: str,
+    agreement_hash: str,
+    execute_address: str = "",
+) -> ExecutionRequest:
+    if action:
+        req_action = action
+    elif backend == "lotus":
+        req_action = "chain_head"
+    elif backend == "fevm":
+        req_action = "get_balance"
+    else:
+        req_action = "mock_action"
+
+    payload: dict[str, Any] = {"agreement_hash": agreement_hash}
+    if req_action == "get_balance":
+        payload["address"] = execute_address
+    return ExecutionRequest(action=req_action, payload=payload)
+
+
+def _execute_after_commit(
+    adapter: Any | None,
+    backend: str,
+    action: str,
+    agreement_hash: str,
+    execute_address: str,
+) -> ExecutionResult | None:
+    if adapter is None:
+        return None
+    request = _make_execution_request(
+        backend=backend,
+        action=action,
+        agreement_hash=agreement_hash,
+        execute_address=execute_address,
+    )
+    return adapter.execute(request)
 
 
 def _validate_incoming(
@@ -239,6 +362,13 @@ async def run_server(
     intent: str = "Need private low-latency exchange under 450ms with 97% reliability",
     max_sessions: int = 1,
     verbose: bool = True,
+    execute_backend: str = "none",
+    execute_action: str = "",
+    execute_rpc_url: str = "",
+    execute_token: str = "",
+    execute_private_key: str = "",
+    execute_chain_id: int = 0,
+    execute_address: str = "",
 ) -> None:
     if not PY_LIBP2P_AVAILABLE:
         raise RuntimeError("py-libp2p is required for live server mode.")
@@ -250,6 +380,13 @@ async def run_server(
     replay = ReplayGuard()
     ai_runtime = AINegotiationRuntime()
     server_policy = ai_runtime.build_policy(intent)
+    execution_adapter = _make_execution_adapter(
+        backend=execute_backend,
+        rpc_url=execute_rpc_url,
+        token=execute_token,
+        private_key=execute_private_key,
+        chain_id=execute_chain_id,
+    )
     completed_sessions = 0
 
     async def handler(stream: Any) -> None:
@@ -368,6 +505,25 @@ async def run_server(
             await _write_envelope(stream, commit_ack, secret)
             sent_terminal_message = True
             metrics.record_commit(trace_id, _now_ms())
+            execution_result = _execute_after_commit(
+                adapter=execution_adapter,
+                backend=execute_backend,
+                action=execute_action,
+                agreement_hash=str(commit.payload.get("agreement_hash", "unknown")),
+                execute_address=execute_address,
+            )
+            if execution_result is not None:
+                phase = "EXECUTE_OK" if execution_result.ok else "EXECUTE_FAIL"
+                metrics.record_phase(
+                    trace_id,
+                    phase,
+                    _now_ms(),
+                    {
+                        "backend": execution_result.backend,
+                        "tx_id": execution_result.tx_id,
+                        "error": execution_result.error,
+                    },
+                )
         finally:
             with contextlib.suppress(Exception):
                 if sent_terminal_message:
@@ -415,6 +571,13 @@ async def run_client(
     trace_id: str | None = None,
     verbose: bool = True,
     phase_delay_s: float = 0.0,
+    execute_backend: str = "none",
+    execute_action: str = "",
+    execute_rpc_url: str = "",
+    execute_token: str = "",
+    execute_private_key: str = "",
+    execute_chain_id: int = 0,
+    execute_address: str = "",
 ) -> None:
     if not PY_LIBP2P_AVAILABLE or multiaddr is None or info_from_p2p_addr is None:
         raise RuntimeError("py-libp2p is required for live client mode.")
@@ -427,6 +590,13 @@ async def run_client(
     ai_runtime = AINegotiationRuntime()
     local_policy = ai_runtime.build_policy(intent)
     initial_terms = ai_runtime.build_initial_proposal(local_policy)
+    execution_adapter = _make_execution_adapter(
+        backend=execute_backend,
+        rpc_url=execute_rpc_url,
+        token=execute_token,
+        private_key=execute_private_key,
+        chain_id=execute_chain_id,
+    )
 
     await node.start([])
     try:
@@ -519,6 +689,25 @@ async def run_client(
             raise RuntimeError("Server COMMIT ACK signature is invalid.")
 
         metrics.record_commit(trace_id, _now_ms())
+        execution_result = _execute_after_commit(
+            adapter=execution_adapter,
+            backend=execute_backend,
+            action=execute_action,
+            agreement_hash=str(commit.payload.get("agreement_hash", "unknown")),
+            execute_address=execute_address,
+        )
+        if execution_result is not None:
+            phase = "EXECUTE_OK" if execution_result.ok else "EXECUTE_FAIL"
+            metrics.record_phase(
+                trace_id,
+                phase,
+                _now_ms(),
+                {
+                    "backend": execution_result.backend,
+                    "tx_id": execution_result.tx_id,
+                    "error": execution_result.error,
+                },
+            )
         if output_trace:
             metrics.export_trace(trace_id, output_trace)
         if verbose:
@@ -546,6 +735,15 @@ def main() -> None:
             args.output_trace,
             args.write_addr,
             args.server_intent,
+            1,
+            True,
+            args.execute_backend,
+            args.execute_action,
+            args.execute_rpc_url,
+            args.execute_token,
+            args.execute_private_key,
+            args.execute_chain_id,
+            args.execute_address,
         )
         return
     trio.run(
@@ -555,6 +753,16 @@ def main() -> None:
         args.secret,
         args.output_trace,
         args.intent,
+        None,
+        True,
+        0.0,
+        args.execute_backend,
+        args.execute_action,
+        args.execute_rpc_url,
+        args.execute_token,
+        args.execute_private_key,
+        args.execute_chain_id,
+        args.execute_address,
     )
 
 
