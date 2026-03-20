@@ -23,6 +23,26 @@ Typical uses:
 - **Adversarial simulation:** stress-testing coordination against malicious participants.
 - **Trust analytics:** utility vs security metrics over repeated runs.
 
+## Preferred choices status (TWE/ARENA brief)
+
+Requested priority choices for this project:
+- TWE context and ARENA target: https://aria.org.uk/opportunity-spaces/trust-everything-everywhere/scaling-trust/arena/
+- Prefer Bluetooth transport investigation
+- Review Sigma Prime-style LLM protocol generation examples
+
+| Priority choice | Status | Current project state |
+| --- | --- | --- |
+| ARENA adversarial negotiation baseline | Implemented (MVP scope) | Signed envelopes, replay/TTL guards, strict FSM transitions, ABORT codes, adversarial tests, and trace/metrics export are implemented. |
+| LLM protocol generation path | Partially implemented | Rule-based and LLM negotiators exist with schema guardrails, but no formal verification stage for generated protocol graphs yet. |
+| Bluetooth transport | Not implemented yet | Current live demos use TCP-based libp2p multiaddrs; Bluetooth requires dedicated transport/gateway integration work. |
+| Sigma Prime alignment | Partially implemented | LLM-backed negotiation exists, but direct parity with Sigma Prime protocol-generation patterns is not complete. |
+
+Priority order for next implementation steps:
+1. Add ARENA traceability checklist (threat model, scenarios, pass/fail criteria).
+2. Add constrained protocol validation before execution (schema + invariants).
+3. Run Bluetooth feasibility spike and define integration plan.
+4. Add Sigma Prime comparison notes and gap-closing tasks.
+
 ## High-level system schema
 
 | Layer | Component | Purpose | Inputs | Outputs |

@@ -48,6 +48,40 @@ Our goal is to establish a **production-ready toolkit for decentralized agent sy
 
 ---
 
+## Preferred Choices (ARIA/TWE Brief)
+
+This section tracks the priority constraints requested for this project:
+
+- TWE context and ARENA goal:
+  - Trust Everything, Everywhere (TWE)
+  - ARENA target: https://aria.org.uk/opportunity-spaces/trust-everything-everywhere/scaling-trust/arena/
+- Prefer Bluetooth transport exploration (where feasible in libp2p stack)
+- Review Sigma Prime-style LLM protocol generation approaches
+
+### Status Matrix
+
+| Priority Choice | Current Status | Notes |
+| --- | --- | --- |
+| TWE/ARENA-aligned adversarial negotiation | Implemented (MVP scope) | Signed envelopes, replay/TTL guards, strict FSM, ABORT/error codes, adversarial tests, metrics/traces are in place. |
+| LLM protocol generation path | Partially implemented | Rule-based and LLM negotiators exist; schema-safe outputs and guardrails are present, but no formal verification pipeline yet. |
+| Bluetooth transport | Not implemented yet | Current live flows use TCP-based libp2p addressing; Bluetooth transport requires dedicated feasibility and integration work. |
+| Sigma Prime example alignment | Partially implemented | LLM-driven negotiation exists, but direct method-by-method parity with Sigma Prime examples is not complete. |
+
+### Implementation Priority Order
+
+1. Formalize ARENA traceability checklist (threats, scenarios, pass/fail criteria).
+2. Add constrained protocol generation validation (schema + policy invariants before execution).
+3. Add Bluetooth transport feasibility spike and implementation plan.
+4. Add Sigma Prime-style protocol generation comparison doc and gap-closing tasks.
+
+### Out of Current MVP Scope (for now)
+
+- Full formal verification of generated protocols (e.g., TLA+/Coq-backed checks).
+- Full decentralized memory redundancy strategy (IPLD/Filecoin pinning strategy).
+- End-to-end autonomous planner/executor loop with persistent reflection memory.
+
+---
+
 ## **Technical Approach**
 
 ### **System Overview**
