@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import sys
 from pathlib import Path
 
+from ble.handoff_io import read_handoff_json_sync
+from ble.scan import scan_devices
+
 from .handoff import HandoffPayload, load_handoff, save_handoff
-from .ble_gatt import read_handoff_json_sync
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -43,6 +46,17 @@ def main(argv: list[str] | None = None) -> None:
     p_show = sub.add_parser("show", help="Print multiaddr from an existing handoff file")
     p_show.add_argument("path", type=Path, default=Path("artifacts/ble_handoff.json"), nargs="?")
 
+    p_scan = sub.add_parser(
+        "ble-scan",
+        help="List nearby BLE devices (needs bleak + adapter; use to find --device MAC)",
+    )
+    p_scan.add_argument(
+        "--timeout",
+        type=float,
+        default=5.0,
+        help="Scan duration in seconds (default: 5)",
+    )
+
     args = parser.parse_args(argv)
 
     if args.cmd == "mock":
@@ -67,6 +81,18 @@ def main(argv: list[str] | None = None) -> None:
     if args.cmd == "show":
         payload = load_handoff(args.path)
         print(payload.multiaddr)
+        return
+
+    if args.cmd == "ble-scan":
+        try:
+            devices = asyncio.run(scan_devices(timeout=args.timeout))
+        except Exception as exc:  # BleakNotInstalledError or adapter errors
+            print(exc, file=sys.stderr)
+            raise SystemExit(2) from exc
+        for d in devices:
+            name = d.name or "(no name)"
+            rssi = f" rssi={d.rssi}" if d.rssi is not None else ""
+            print(f"{d.address}\t{name}{rssi}")
         return
 
     raise SystemExit(2)

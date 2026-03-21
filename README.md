@@ -64,7 +64,7 @@ This section tracks the priority constraints requested for this project:
 | --- | --- | --- |
 | TWE/ARENA-aligned adversarial negotiation | Implemented (MVP scope) | Signed envelopes, replay/TTL guards, strict FSM, ABORT/error codes, adversarial tests, metrics/traces are in place. |
 | LLM protocol generation path | Partially implemented | Rule-based and LLM negotiators exist; schema-safe outputs and guardrails are present, but no formal verification pipeline yet. |
-| Bluetooth transport | Gateway/proxy in this repo | Native BLE inside `py-libp2p` is out of scope for now; use `src/gateway/` + handoff JSON, then dial with TCP/QUIC/WebSocket. See [docs/ble_gateway_examples.md](docs/ble_gateway_examples.md) and [py-libp2p discussion #1291](https://github.com/libp2p/py-libp2p/discussions/1291). |
+| Bluetooth transport | `src/ble/` + `src/gateway/` | Native BLE inside `py-libp2p` is out of scope; use BLE GATT handoff JSON → `py-libp2p` dial (TCP/QUIC/WebSocket). See [docs/ble_gateway_examples.md](docs/ble_gateway_examples.md) and [py-libp2p discussion #1291](https://github.com/libp2p/py-libp2p/discussions/1291). |
 | Sigma Prime example alignment | Partially implemented | LLM-driven negotiation exists, but direct method-by-method parity with Sigma Prime examples is not complete. |
 
 ### Implementation Priority Order

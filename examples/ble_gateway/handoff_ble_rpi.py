@@ -10,8 +10,8 @@ import argparse
 import sys
 from pathlib import Path
 
+from ble.handoff_io import read_handoff_json_sync
 from gateway.handoff import HandoffPayload, save_handoff
-from gateway.ble_gatt import read_handoff_json_sync
 
 
 def main() -> None:

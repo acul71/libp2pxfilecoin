@@ -2,7 +2,12 @@
 
 This matches the maintainer stance in [py-libp2p discussion #1291](https://github.com/libp2p/py-libp2p/discussions/1291) (formerly issue #1290): **BLE stays outside** `py-libp2p`; a small **gateway** talks BLE, then hands off a normal **multiaddr** (and optional metadata) so your **`py-libp2p` host** dials over TCP/QUIC/WebSocket as usual.
 
-**Implementation in this repo:** Python package `src/gateway/` (handoff schema + optional BLE read). CLI: `arena-ble-gateway` (after `pip install -e .`).
+**Implementation in this repo:**
+
+- **`src/ble/`** — BLE central role: GATT read/write, scan, UTF-8 JSON handoff parsing (`bleak` optional: `pip install -e '.[ble]'`).
+- **`src/gateway/`** — Handoff file schema + CLI that composes `ble` for mock/read/scan.
+
+CLI: `arena-ble-gateway` (after `pip install -e .`; add `[ble]` for real radio).
 
 ## Architecture (one sentence)
 
@@ -14,7 +19,7 @@ Typical stack:
 
 1. **BlueZ** enabled (`bluetoothctl` works).
 2. Python **3.11+** (3.13 if you align with this repo).
-3. Optional BLE: `pip install bleak` (see `examples/ble_gateway/requirements-optional.txt`).
+3. Optional BLE: `pip install -e '.[ble]'` or `pip install bleak` (see `examples/ble_gateway/requirements-optional.txt`).
 
 ### Flow A — Mock handoff (no BLE radio needed)
 
@@ -33,6 +38,8 @@ PYTHONPATH=src .venv/bin/python -m cli.run_agent client \
 ```
 
 Replace the multiaddr with your real peer (another Pi, laptop, or phone on LAN).
+
+Find the peripheral MAC with **`arena-ble-gateway ble-scan`** (or `PYTHONPATH=src python -m ble`) after installing `bleak`.
 
 ### Flow B — BLE → handoff file (real hardware)
 
@@ -79,9 +86,11 @@ Use the same repo layout (`PYTHONPATH=src`) if you git-clone this project into T
 
 | Location | Role |
 | --- | --- |
+| `src/ble/` | GATT read/write, BLE scan, `parse_handoff_json_bytes` / `read_handoff_json` |
+| `src/ble/__main__.py` | `python -m ble` — quick scan (needs `bleak`) |
 | `src/gateway/handoff.py` | `HandoffPayload`, `save_handoff` / `load_handoff` |
-| `src/gateway/ble_gatt.py` | Optional `bleak` GATT read |
-| `src/gateway/cli.py` | `arena-ble-gateway` subcommands: `mock`, `ble-read`, `show` |
+| `src/gateway/ble_gatt.py` | Re-exports `ble.handoff_io` for older imports |
+| `src/gateway/cli.py` | `arena-ble-gateway`: `mock`, `ble-read`, `ble-scan`, `show` |
 | `examples/ble_gateway/handoff_mock.py` | Example script (no BLE). |
 | `examples/ble_gateway/handoff_ble_rpi.py` | Pi + `bleak` example (`--char-uuid`). |
 | `examples/ble_gateway/requirements-optional.txt` | Optional `bleak` dependency. |
