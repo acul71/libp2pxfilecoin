@@ -22,6 +22,7 @@ If `.venv` is missing, create it and install dependencies first.
 | One-to-many or many-to-many topology behavior | `demo/topology_agents.py` |
 | Adversarial wrong-secret and timeout behavior | `demo/extreme_tests.py` |
 | Rich "agentic" live logs with LLM backend selection | `demo/local_llmstudio_agents.py` |
+| BLE gateway → multiaddr handoff (Pi / Termux notes) | See `docs/ble_gateway_examples.md` and `examples/ble_gateway/` |
 
 ## 1) Base CLI Demo (`cli.run_agent`)
 

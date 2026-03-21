@@ -34,7 +34,7 @@ Requested priority choices for this project:
 | --- | --- | --- |
 | ARENA adversarial negotiation baseline | Implemented (MVP scope) | Signed envelopes, replay/TTL guards, strict FSM transitions, ABORT codes, adversarial tests, and trace/metrics export are implemented. |
 | LLM protocol generation path | Partially implemented | Rule-based and LLM negotiators exist with schema guardrails, but no formal verification stage for generated protocol graphs yet. |
-| Bluetooth transport | Not implemented yet | Current live demos use TCP-based libp2p multiaddrs; Bluetooth requires dedicated transport/gateway integration work. |
+| Bluetooth transport | Gateway/proxy in repo (`src/gateway/`) | BLE handoff JSON → `py-libp2p` dial; see [ble_gateway_examples.md](ble_gateway_examples.md) and [py-libp2p discussion #1291](https://github.com/libp2p/py-libp2p/discussions/1291). |
 | Sigma Prime alignment | Partially implemented | LLM-backed negotiation exists, but direct parity with Sigma Prime protocol-generation patterns is not complete. |
 
 Priority order for next implementation steps:
@@ -214,10 +214,7 @@ Each action uses the message envelope and must return:
 
 ## Bluetooth transport note
 
-Current `py-libp2p` core does not expose native Bluetooth transport.  
-For MVP:
-- use TCP/QUIC/WebSocket for protocol correctness and security evaluation,
-- optionally add a BLE edge gateway that bridges BLE devices to a libp2p peer.
+`py-libp2p` does not expose a first-class Bluetooth transport. The supported approach is a **BLE gateway/proxy**: receive rendezvous data over BLE (e.g. JSON with a `multiaddr`), then dial with TCP/QUIC/WebSocket. See [ble_gateway_examples.md](ble_gateway_examples.md) and [py-libp2p discussion #1291](https://github.com/libp2p/py-libp2p/discussions/1291).
 
 ## Recommended first implementation slice
 

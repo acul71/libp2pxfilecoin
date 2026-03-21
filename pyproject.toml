@@ -17,6 +17,7 @@ dev = ["pytest>=8.0.0"]
 
 [project.scripts]
 arena-negotiation = "cli.run_agent:main"
+arena-ble-gateway = "gateway.cli:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}

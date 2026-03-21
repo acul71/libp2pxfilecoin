@@ -9,3 +9,4 @@ dist/
 # Local demo/runtime artifacts
 *_trace.json
 server_addr.txt
+artifacts/
